@@ -331,6 +331,99 @@ export async function startAppiumBridge(opts: AppiumBridgeOptions): Promise<Appi
             break;
           }
 
+          case 'get_logs': {
+            // Entries since the previous call; the backend turns crashes and errors into findings.
+            const type = opts.platform === 'ios' ? 'syslog' : 'logcat';
+            const res = await fetchJson(`${appiumUrl}/session/${appiumSessionId}/se/log`, {
+              method: 'POST',
+              body: JSON.stringify({ type }),
+            });
+            result = { logs: Array.isArray(res?.value) ? res.value : [] };
+            break;
+          }
+
+          case 'app_state': {
+            const appId = cmdData.bundle_id || data.bundle_id;
+            const res = await fetchJson(
+              `${appiumUrl}/session/${appiumSessionId}/appium/device/app_state`,
+              { method: 'POST', body: JSON.stringify({ appId, bundleId: appId }) },
+            );
+            result = { state: typeof res?.value === 'number' ? res.value : null };
+            break;
+          }
+
+          case 'get_memory': {
+            // Android only (`getPerformanceData`); XCUITest has no per-app memory reading.
+            if (opts.platform !== 'android') {
+              result = { kb: null };
+              break;
+            }
+            const res = await fetchJson(
+              `${appiumUrl}/session/${appiumSessionId}/appium/getPerformanceData`,
+              {
+                method: 'POST',
+                body: JSON.stringify({
+                  packageName: cmdData.bundle_id,
+                  dataType: 'memoryinfo',
+                  dataReadTimeout: 1,
+                }),
+              },
+            );
+            const table = res?.value;
+            const col = Array.isArray(table?.[0]) ? table[0].indexOf('totalPss') : -1;
+            const kb = col >= 0 ? Number(table?.[1]?.[0]?.[col]) : NaN;
+            result = { kb: Number.isFinite(kb) ? kb : null };
+            break;
+          }
+
+          case 'get_density': {
+            if (opts.platform !== 'android') {
+              result = { density: 1 };
+              break;
+            }
+            const res = await fetchJson(
+              `${appiumUrl}/session/${appiumSessionId}/appium/device/display_density`,
+            );
+            result = { density: Number(res?.value) / 160 || 1 };
+            break;
+          }
+
+          case 'hide_keyboard': {
+            if (opts.platform === 'ios') {
+              await fetchJson(`${appiumUrl}/session/${appiumSessionId}/execute/sync`, {
+                method: 'POST',
+                body: JSON.stringify({ script: 'mobile: hideKeyboard', args: [{}] }),
+              });
+            } else {
+              await fetchJson(`${appiumUrl}/session/${appiumSessionId}/appium/device/hide_keyboard`, {
+                method: 'POST',
+                body: '{}',
+              });
+            }
+            result = { result: 'Keyboard hidden' };
+            break;
+          }
+
+          case 'install_app': {
+            // The backend sends a short-lived download URL for a build uploaded to the workspace.
+            const url = String(cmdData.url || '');
+            if (!/^https?:\/\//.test(url)) {
+              result = { error: 'install_app needs an http(s) url' };
+              break;
+            }
+            // eslint-disable-next-line no-console -- direct user-facing terminal output for live progress
+            console.log('[Appium] Downloading the build to install...');
+            const localPath = await downloadBuild(url, opts.platform);
+            await fetchJson(
+              `${appiumUrl}/session/${appiumSessionId}/appium/device/install_app`,
+              { method: 'POST', body: JSON.stringify({ appPath: localPath }) },
+              0,
+              180_000,
+            );
+            result = { result: 'Installed the build' };
+            break;
+          }
+
           case 'wait_for_stable': {
             await new Promise((r) => setTimeout(r, 2000));
             result = { result: 'Waited for stable' };
@@ -513,6 +606,16 @@ export async function startAppiumBridge(opts: AppiumBridgeOptions): Promise<Appi
  * than trying to match element descriptions with string manipulation.
  */
 type AppiumActionResult = { result: string } | { error: string };
+
+/** Download a build to a temp file (`.apk` or `.zip`/`.app` bundle) and return its path. */
+async function downloadBuild(url: string, platform: 'android' | 'ios'): Promise<string> {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`Could not download the build (HTTP ${res.status})`);
+  const ext = platform === 'android' ? 'apk' : 'zip';
+  const dest = `/tmp/traceback_build_${Date.now()}.${ext}`;
+  await fs.writeFile(dest, Buffer.from(await res.arrayBuffer()));
+  return dest;
+}
 
 async function executeAppiumAction(
   appiumUrl: string,
@@ -985,6 +1088,13 @@ async function tryFind(baseUrl: string, strategy: string, value: string): Promis
 const APPIUM_REQUEST_TIMEOUT_MS = 20_000;
 
 /**
+ * Touch and key actions get longer: the first one after a fresh XCUITest session also warms up
+ * WebDriverAgent's event synthesis and routinely exceeds 20s, while the tap itself still lands.
+ * Timing out there reported a failure for an action that had succeeded.
+ */
+const APPIUM_ACTION_TIMEOUT_MS = 60_000;
+
+/**
  * Session creation gets its own, much longer timeout than every other Appium call (tap/type/
  * swipe/etc, which complete in well under a second once a session exists) -- and that timeout
  * is platform-specific, because the two platforms' cold-start costs are entirely different
@@ -1034,7 +1144,10 @@ async function fetchJson(
           path: parsedUrl.pathname + parsedUrl.search,
           method: options?.method || 'GET',
           headers: { 'Content-Type': 'application/json' },
-          timeout: timeoutMs,
+          timeout:
+            timeoutMs === APPIUM_REQUEST_TIMEOUT_MS && parsedUrl.pathname.endsWith('/actions')
+              ? APPIUM_ACTION_TIMEOUT_MS
+              : timeoutMs,
         },
         (res) => {
           let data = '';
