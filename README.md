@@ -4,7 +4,7 @@
 [![license](https://img.shields.io/npm/l/%40tracebackai%2Fcli.svg)](./LICENSE)
 [![node](https://img.shields.io/node/v/%40tracebackai%2Fcli.svg)](https://nodejs.org)
 
-Run and watch [Traceback](https://docs.traceback.dev) AI browser/mobile tests from your terminal —
+Run and watch [Traceback](https://docs.traceback.cc) AI browser/mobile tests from your terminal —
 browse your workspace's test library, kick off a run, and stream its progress live without
 leaving the CLI.
 
@@ -37,6 +37,29 @@ traceback workspaces     # pick which workspace this CLI talks to
 traceback tests          # browse and run a test, live
 ```
 
+## In CI
+
+`traceback tests run` starts tests by ID or exact name, waits for the verdicts and exits with the
+result. It never asks a question.
+
+```yaml
+# GitHub Actions
+- run: npx @tracebackai/cli tests run "Login" "Checkout" --env staging
+  env:
+    TRACEBACK_API_KEY: ${{ secrets.TRACEBACK_API_KEY }}
+    TRACEBACK_WORKSPACE_ID: ${{ vars.TRACEBACK_WORKSPACE_ID }}
+```
+
+| Exit code | Meaning                                                            |
+| --------- | ------------------------------------------------------------------ |
+| 0         | Every test passed                                                  |
+| 1         | A test failed, or the command was used wrongly                     |
+| 3         | A run ended, or `--timeout` (20 minutes) passed, without a verdict |
+| 4         | Not signed in, or the key was rejected                             |
+| 78        | No workspace chosen: set `TRACEBACK_WORKSPACE_ID`                  |
+
+`--json` prints the results, `--no-wait` starts the runs and returns at once.
+
 ## What it does
 
 - **Run tests from the terminal.** `traceback tests` walks you through picking a web or mobile
@@ -45,8 +68,8 @@ traceback tests          # browse and run a test, live
 - **Mobile verification against a real device.** `traceback mobile verify` drives the Traceback
   agent against a connected Android emulator or iOS simulator via Appium, using a natural-language
   goal instead of a hand-written test script.
-- **Workspace, project, and agent management** without opening the dashboard —
-  `traceback workspaces`, `traceback project`, `traceback agent`.
+- **Workspace and project management** without opening the dashboard —
+  `traceback workspaces`, `traceback project`.
 - **MCP server.** `traceback mcp` exposes Traceback as a tool source for MCP-compatible AI
   clients (Claude Code, Cursor, etc.), so an agent can trigger and inspect test runs on your
   behalf.
@@ -61,10 +84,10 @@ traceback tests          # browse and run a test, live
 | `traceback auth login\|logout\|status\|whoami` | Manage authentication                                                              |
 | `traceback workspaces`                         | Select the active workspace                                                        |
 | `traceback tests`                              | Browse and run a web or mobile test, with live streaming                           |
+| `traceback tests run <tests...>`               | Run tests by ID or name without prompts and exit with the result (CI)              |
 | `traceback mobile verify`                      | Verify a mobile app against a natural-language goal on a connected device/emulator |
 | `traceback setup`                              | Install Appium, drivers, SDKs, and auto-configure Cloud MCP in Cursor/Claude       |
 | `traceback project list\|get\|delete`          | Manage projects                                                                    |
-| `traceback agent list`                         | List agents                                                                        |
 | `traceback config get\|set\|list\|reset`       | Manage local CLI configuration                                                     |
 | `traceback doctor`                             | Diagnose your local Traceback setup                                                |
 | `traceback mcp`                                | Start or install the MCP server for AI agent integrations (Cursor, Claude)         |
@@ -124,14 +147,16 @@ Available on every command:
 The CLI stores its config in your OS's standard app-data directory (override with
 `TRACEBACK_CONFIG_DIR`). Everything can also be set via environment variable:
 
-| Variable                  | Description                          | Default                 |
-| ------------------------- | ------------------------------------ | ----------------------- |
-| `TRACEBACK_API_URL`       | Backend API base URL                 | `http://localhost:8000` |
-| `TRACEBACK_ENVIRONMENT`   | Default test-run environment         | `production`            |
-| `TRACEBACK_TELEMETRY_OFF` | Opt out of anonymous usage telemetry | `false`                 |
-| `TRACEBACK_CONFIG_DIR`    | Override the config directory        | OS default              |
-| `TRACEBACK_LOG_DIR`       | Override the logs directory          | OS default              |
-| `TRACEBACK_CI`            | Force non-interactive mode           | unset                   |
+| Variable                  | Description                           | Default                    |
+| ------------------------- | ------------------------------------- | -------------------------- |
+| `TRACEBACK_API_KEY`       | API key, instead of `traceback login` | unset                      |
+| `TRACEBACK_WORKSPACE_ID`  | Workspace to use                      | the one you picked         |
+| `TRACEBACK_API_URL`       | Backend API base URL                  | `https://api.traceback.cc` |
+| `TRACEBACK_ENVIRONMENT`   | Default test-run environment          | `production`               |
+| `TRACEBACK_TELEMETRY_OFF` | Opt out of anonymous usage telemetry  | `false`                    |
+| `TRACEBACK_CONFIG_DIR`    | Override the config directory         | OS default                 |
+| `TRACEBACK_LOG_DIR`       | Override the logs directory           | OS default                 |
+| `TRACEBACK_CI`            | Force non-interactive mode            | unset                      |
 
 Or inspect/change persisted config directly:
 

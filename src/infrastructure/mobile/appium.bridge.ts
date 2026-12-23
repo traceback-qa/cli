@@ -142,7 +142,6 @@ export async function startAppiumBridge(opts: AppiumBridgeOptions): Promise<Appi
       path: '/socket.io',
       transports: ['websocket'],
       auth: { token: opts.authToken },
-      query: { token: opts.authToken },
       // Keep the connection alive — mobile runs can take minutes.
       // Without these, Socket.IO drops the connection after ~25s idle.
       reconnection: true,

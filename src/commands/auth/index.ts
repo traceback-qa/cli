@@ -137,7 +137,7 @@ async function showAuthProfile(ctx: CliContext, isJson?: boolean): Promise<void>
   const account = session.account;
   const unverified = session.state === 'unverified';
   const workspaceId = config.workspaceId || 'None (run `traceback workspaces`)';
-  const apiUrl = config.apiUrl || 'https://api.traceback.dev';
+  const apiUrl = config.apiUrl;
 
   if (isJson || ui.isJsonMode()) {
     ui.renderJson({

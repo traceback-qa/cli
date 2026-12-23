@@ -16,6 +16,11 @@ import type {
   DeviceDetectionDiagnostics,
 } from '../../infrastructure/mobile/device.detector.js';
 
+import { listTests, type ListedTest } from '../../services/run/tests.api.js';
+import { runUrl } from '../../services/run/runs.api.js';
+import { UserError } from '../../errors/user.error.js';
+import { registerRunTestsCommand } from './run.js';
+
 type ContextGetter = typeof GetContextFn;
 
 /** Prints an accurate warning for "no devices" — distinguishing a genuine "nothing's booted"
@@ -69,18 +74,10 @@ function warnNoDevices(ctx: CliContext, diagnostics: DeviceDetectionDiagnostics)
   ctx.infra.ui.hint('  iOS:     `open -a Simulator` or open Xcode');
 }
 
-interface Test {
-  id: string;
-  name: string;
-  goal?: string;
-  platform?: string;
-  status?: string;
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- per-environment config shape not modeled client-side
-  environments?: Record<string, any>;
-}
+type Test = ListedTest;
 
 export function registerTestCommands(program: Command, getContext: ContextGetter): void {
-  program
+  const testsCommand = program
     .command('tests')
     .description('Browse and run tests')
     .action(async function (this: Command) {
@@ -140,6 +137,12 @@ export function registerTestCommands(program: Command, getContext: ContextGetter
         }
       }
 
+      if (!process.stdin.isTTY || ctx.flags.ci) {
+        throw new UserError(
+          '`traceback tests` asks questions. Without a terminal, use `traceback tests run <id or name>`.',
+        );
+      }
+
       // Step 1: Ask what type of tests to browse
       const { select } = await import('@inquirer/prompts');
       const platform = await select({
@@ -160,11 +163,9 @@ export function registerTestCommands(program: Command, getContext: ContextGetter
       const spinner = ctx.infra.ui.spinner('Fetching tests...');
       let tests: Test[];
       try {
-        const result = await ctx.infra.api.get<Test[]>(`/api/v1/workspaces/${workspaceId}/tests`);
-        tests = (result.data || []).filter((t) => {
-          if ((t.platform || 'web') !== platform) return false;
-          return true;
-        });
+        tests = (await listTests(ctx.infra.api, workspaceId)).filter(
+          (t) => (t.platform || 'web') === platform,
+        );
         spinner.stop();
         // eslint-disable-next-line @typescript-eslint/no-explicit-any -- axios error shape not modeled client-side
       } catch (error: any) {
@@ -232,6 +233,8 @@ export function registerTestCommands(program: Command, getContext: ContextGetter
 
       await runLocally(ctx, workspaceId, testId, selected.name, environment);
     });
+
+  registerRunTestsCommand(testsCommand, getContext);
 }
 
 /**
@@ -264,8 +267,10 @@ async function runInCloud(
     throw error;
   }
 
+  const { apiUrl } = await ctx.infra.config.loadGlobalConfig();
+  const reportUrl = runUrl(apiUrl, workspaceId, runId);
   if (!watchLive) {
-    ctx.infra.ui.hint('View results at traceback.dev or use `traceback runs`');
+    ctx.infra.ui.hint(`View results at ${reportUrl}`);
     return;
   }
 
@@ -273,7 +278,7 @@ async function runInCloud(
   const token = await ctx.infra.auth.getToken();
   if (!token) {
     ctx.infra.ui.warn('Not authenticated — cannot open a live stream.');
-    ctx.infra.ui.hint(`View results at traceback.dev, or run \`traceback runs\` for run ${runId}`);
+    ctx.infra.ui.hint(`View results at ${reportUrl}`);
     return;
   }
 

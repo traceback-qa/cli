@@ -41,8 +41,5 @@ jobs:
       - name: Run tests
         run: pnpm test
 
-      - name: Build package
-        run: pnpm build
-
-      - name: Test packaging dry-run
-        run: npm pack --dry-run
+      - name: Build, pack and install as a customer would
+        run: pnpm pack:check

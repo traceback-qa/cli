@@ -36,14 +36,11 @@ describe('Runs Command', () => {
         api: {
           setAuthToken: vi.fn(),
           get: vi.fn().mockResolvedValue({
-            data: [
-              {
-                id: 'run-1',
-                status: 'PASSED',
-                test_name: 'Smoke Test',
-                duration_seconds: 4.5,
-              },
-            ],
+            data: {
+              items: [
+                { id: 'run-1', status: 'PASSED', test_name: 'Smoke Test', duration_ms: 4500 },
+              ],
+            },
           }),
         },
       } as unknown as CliContext['infra'],

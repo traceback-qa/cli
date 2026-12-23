@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+import { EXIT_AUTH_ERROR, EXIT_UNEXPECTED } from './constants/exit-codes.js';
+import { TracebackError } from './errors/base.error.js';
 import { Command } from 'commander';
 import chalk from 'chalk';
 import boxen from 'boxen';
@@ -247,7 +249,7 @@ async function launchInteractiveHome(program: Command): Promise<void> {
     `${chalk.hex('#6366F1').bold('Traceback AI Testing Platform')}  ${authBadge}\n\n` +
       `  ${chalk.dim('User:')}        ${chalk.white(userLabel)}\n` +
       `  ${chalk.dim('Workspace:')}   ${wsLabel}\n` +
-      `  ${chalk.dim('API Host:')}    ${chalk.gray(config.apiUrl || 'https://api.traceback.dev')}`,
+      `  ${chalk.dim('API Host:')}    ${chalk.gray(config.apiUrl)}`,
     { title: 'Welcome to Traceback', borderColor: '#6366F1' },
   );
 
@@ -295,7 +297,9 @@ main().catch((error) => {
       },
     ),
   );
-  process.exit(2);
+  if (error instanceof TracebackError) process.exit(error.statusCode);
+  const rejected = (error as { response?: { status?: number } })?.response?.status === 401;
+  process.exit(rejected ? EXIT_AUTH_ERROR : EXIT_UNEXPECTED);
 });
 
 export { getContext, setContext };

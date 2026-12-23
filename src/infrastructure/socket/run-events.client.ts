@@ -9,6 +9,7 @@
 import { io, type Socket } from 'socket.io-client';
 import chalk from 'chalk';
 import type { UIService, SpinnerHandle } from '../ui/ui.types.js';
+import { runUrl } from '../../services/run/runs.api.js';
 import { TuiDashboard } from '../ui/dashboard/tui.dashboard.js';
 
 interface RunStepEvent {
@@ -63,19 +64,6 @@ export interface WatchRunOptions {
   workspaceId?: string;
 }
 
-function getReportUrl(apiBaseUrl: string, runId: string, workspaceId?: string): string {
-  if (process.env.TRACEBACK_APP_URL) {
-    const base = process.env.TRACEBACK_APP_URL.replace(/\/$/, '');
-    return workspaceId ? `${base}/${workspaceId}/runs/${runId}` : `${base}/runs/${runId}`;
-  }
-  if (apiBaseUrl.includes('localhost') || apiBaseUrl.includes('127.0.0.1')) {
-    return workspaceId
-      ? `http://localhost:3000/${workspaceId}/runs/${runId}`
-      : `http://localhost:3000/runs/${runId}`;
-  }
-  return `https://traceback.dev/runs/${runId}`;
-}
-
 /**
  * Join a run's live progress room and stream each event live.
  */
@@ -92,7 +80,6 @@ export async function watchRun(
     path: '/socket.io',
     transports: ['polling', 'websocket'],
     auth: { token: authToken },
-    query: { token: authToken },
     reconnection: true,
     reconnectionAttempts: 10,
     reconnectionDelay: 1000,
@@ -134,6 +121,7 @@ export async function watchRun(
 
     if (useDashboard) {
       dashboard = new TuiDashboard({
+        reportUrl: runUrl(apiBaseUrl, options?.workspaceId, runId),
         runId,
         testName: options?.testName || 'Live Test Run',
         environment: options?.environment || 'production',
@@ -373,7 +361,7 @@ function renderFinalSummary(
   apiBaseUrl: string,
   workspaceId?: string,
 ): void {
-  const reportUrl = getReportUrl(apiBaseUrl, runId, workspaceId);
+  const reportUrl = runUrl(apiBaseUrl, workspaceId, runId);
   if (status === 'PASSED') {
     ui.box(
       `${chalk.green.bold('✔ TEST RUN PASSED')}\n\n` +

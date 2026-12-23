@@ -159,7 +159,7 @@ async function runInitWizard(
   // ── Step 4: Write Project Config (`traceback.config.json`) ────
   const configPath = path.join(projectRoot, 'traceback.config.json');
   const projectConfigContent = {
-    $schema: 'https://docs.traceback.dev/schemas/config.json',
+    $schema: 'https://docs.traceback.cc/schemas/config.json',
     name: detection.suggestedName,
     platform: detection.platform,
     framework: detection.framework,

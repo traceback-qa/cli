@@ -1,16 +1,40 @@
-import { config as loadDotenv } from 'dotenv';
+import { readFileSync } from 'node:fs';
+import { parse } from 'dotenv';
 import type { GlobalConfig, ProjectConfig, ConfigSource, ResolvedConfig } from './config.types.js';
 import { GlobalConfigSchema } from './config.schema.js';
 import { DEFAULT_API_URL } from '../../constants/urls.js';
 import { getEnvFlag, getEnvBoolFlag } from '../../platform/process.js';
 
-// Load .env file so TRACEBACK_API_URL etc. are available in process.env.
-// `quiet: true` -- dotenv's own load banner prints to stdout by default, which corrupts any
-// stdio-framed protocol reading this process's stdout as a pure message stream (the `mcp`
-// command's JSON-RPC transport is the concrete case that surfaced this: this module loads at
-// import time, before command dispatch, so `mcp/index.ts`'s own "suppress all output" comment
-// never gets a chance to act -- the banner is already on stdout before that code runs).
-loadDotenv({ quiet: true });
+// A `.env` belongs to whatever repository you are standing in, so it may only choose the account and
+// environment. Anything else could take your saved key or run a program: an API address elsewhere, a
+// proxy, TLS checks off, a browser path.
+const FROM_DOTENV = ['API_KEY', 'WORKSPACE_ID', 'ENVIRONMENT', 'TELEMETRY_OFF', 'API_URL'];
+
+export function applyDotenv(contents: string, env: NodeJS.ProcessEnv = process.env): void {
+  const values = parse(contents);
+  for (const name of FROM_DOTENV.map((n) => `TRACEBACK_${n}`)) {
+    const value = values[name];
+    if (value === undefined || env[name] !== undefined) continue;
+    if (name === 'TRACEBACK_API_URL' && !isTrustedApiUrl(value)) continue;
+    env[name] = value;
+  }
+}
+
+try {
+  applyDotenv(readFileSync('.env', 'utf8'));
+} catch {
+  // no .env here
+}
+
+export function isTrustedApiUrl(url: string | undefined): boolean {
+  try {
+    const { protocol, hostname } = new URL(url ?? '');
+    if (['localhost', '127.0.0.1', '[::1]'].includes(hostname)) return true;
+    return protocol === 'https:' && hostname.endsWith('.traceback.cc');
+  } catch {
+    return false;
+  }
+}
 
 const DEFAULTS: GlobalConfig = {
   apiUrl: DEFAULT_API_URL,
@@ -29,6 +53,8 @@ export function createEnvSource(): ConfigSource {
       if (apiUrl) config.apiUrl = apiUrl;
       const env = getEnvFlag('ENVIRONMENT');
       if (env) config.defaultEnvironment = env;
+      const workspaceId = getEnvFlag('WORKSPACE_ID');
+      if (workspaceId) config.workspaceId = workspaceId;
       const telemetryOff = getEnvBoolFlag('TELEMETRY_OFF');
       if (telemetryOff !== undefined) config.telemetryEnabled = !telemetryOff;
       return config;
