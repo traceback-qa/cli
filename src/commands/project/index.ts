@@ -1,6 +1,7 @@
 import type { Command } from 'commander';
 import type { getContext as GetContextFn } from '../../cli.js';
-import { createRequireAuthMiddleware } from '../../middleware/require-auth.js';
+import { requireWorkspace } from '../../middleware/require-workspace.js';
+import { UserError } from '../../errors/user.error.js';
 
 type ContextGetter = typeof GetContextFn;
 
@@ -15,12 +16,11 @@ export function registerProjectCommands(program: Command, getContext: ContextGet
       const ctx = getContext(this);
       if (!ctx) return;
 
-      const requireAuth = createRequireAuthMiddleware(ctx);
-      await requireAuth();
+      const workspaceId = await requireWorkspace(ctx);
 
       const spinner = ctx.infra.ui.spinner('Fetching projects...');
       try {
-        const projects = await ctx.services.project.list();
+        const projects = await ctx.services.project.list(workspaceId);
         spinner.stop();
 
         if (ctx.flags.json || options['json']) {
@@ -28,19 +28,15 @@ export function registerProjectCommands(program: Command, getContext: ContextGet
           return;
         }
 
-        if ((projects as Array<{ name: string; id: string; status: string }>).length === 0) {
+        if (projects.length === 0) {
           ctx.infra.ui.info('No projects found.');
-          ctx.infra.ui.hint('Run `traceback project init` to create one.');
+          ctx.infra.ui.hint('Create one in the dashboard.');
           return;
         }
 
         ctx.infra.ui.table(
-          ['Name', 'ID', 'Status'],
-          (projects as Array<{ name: string; id: string; status: string }>).map((p) => [
-            p.name,
-            p.id,
-            p.status,
-          ]),
+          ['Name', 'ID'],
+          projects.map((p) => [p.name, p.id]),
         );
       } catch (error) {
         spinner.fail('Failed to fetch projects');
@@ -57,17 +53,16 @@ export function registerProjectCommands(program: Command, getContext: ContextGet
       const ctx = getContext(this);
       if (!ctx) return;
 
-      const requireAuth = createRequireAuthMiddleware(ctx);
-      await requireAuth();
+      const workspaceId = await requireWorkspace(ctx);
 
       const spinner = ctx.infra.ui.spinner('Fetching project...');
       try {
-        const project = await ctx.services.project.get(id);
+        const project = await ctx.services.project.get(workspaceId, id);
         spinner.stop();
         if (ctx.flags.json || options['json']) {
           ctx.infra.ui.renderJson(project);
         } else {
-          ctx.infra.ui.success(`Project: ${(project as { name: string }).name}`);
+          ctx.infra.ui.success(`Project: ${project.name}`);
         }
       } catch (error) {
         spinner.fail('Failed to fetch project');
@@ -84,15 +79,22 @@ export function registerProjectCommands(program: Command, getContext: ContextGet
       const ctx = getContext(this);
       if (!ctx) return;
 
-      const requireAuth = createRequireAuthMiddleware(ctx);
-      await requireAuth();
+      const workspaceId = await requireWorkspace(ctx);
 
       if (!options['force']) {
-        ctx.infra.ui.warn(`This will permanently delete project ${id}.`);
+        if (!process.stdin.isTTY || ctx.flags.ci || ctx.flags.json) {
+          throw new UserError('Deleting a project needs --force when nobody can confirm it.');
+        }
+        const { confirm } = await import('@inquirer/prompts');
+        const sure = await confirm({
+          message: `Permanently delete project ${id}?`,
+          default: false,
+        });
+        if (!sure) return;
       }
       const spinner = ctx.infra.ui.spinner('Deleting project...');
       try {
-        await ctx.services.project.delete(id);
+        await ctx.services.project.delete(workspaceId, id);
         spinner.succeed('Project deleted');
       } catch (error) {
         spinner.fail('Failed to delete project');

@@ -38,8 +38,8 @@ jobs:
           pnpm lint
           pnpm test
 
-      - name: Build package
-        run: pnpm build
+      - name: Build and test the install
+        run: pnpm pack:check
 
       - name: Publish to npm
         run: pnpm publish --access public --no-git-checks

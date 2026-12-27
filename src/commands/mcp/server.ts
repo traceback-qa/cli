@@ -1,4 +1,6 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { getRun, isFinished, outcome, runName, runSeconds } from '../../services/run/runs.api.js';
+import { listTests } from '../../services/run/tests.api.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
 import type { CliContext } from '../../types/context.js';
@@ -385,8 +387,7 @@ export async function startMcpServer(ctx: CliContext | undefined): Promise<void>
       }
 
       try {
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any -- tests list shape
-        const res = await api.get<any[]>(`/api/v1/workspaces/${activeWorkspaceId}/tests`);
+        const res = { data: await listTests(api, activeWorkspaceId) };
         // eslint-disable-next-line @typescript-eslint/no-explicit-any -- tests array shape
         let tests: any[] = Array.isArray(res.data) ? res.data : (res.data as any)?.data || [];
 
@@ -488,28 +489,35 @@ export async function startMcpServer(ctx: CliContext | undefined): Promise<void>
       }
 
       try {
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any -- run response shape
-        const res = await api.get<any>(`/api/v1/workspaces/${activeWorkspaceId}/runs/${run_id}`);
-        const run = res.data;
+        const run = await getRun(api, activeWorkspaceId, run_id);
         const lines: string[] = [];
 
-        const statusIcon = run.status === 'passed' ? '✅' : run.status === 'failed' ? '❌' : '⏳';
-        lines.push(`${statusIcon} Run Status: ${String(run.status || 'unknown').toUpperCase()}`);
-        if (run.test_name || run.name) lines.push(`Test: ${run.test_name || run.name}`);
-        if (run.duration_seconds || run.duration_ms) {
-          const sec = run.duration_seconds || Math.round((run.duration_ms || 0) / 1000);
-          lines.push(`Duration: ${sec}s`);
-        }
+        const status = outcome(run);
+        const icon = !isFinished(run)
+          ? '⏳'
+          : status === 'PASSED'
+            ? '✅'
+            : status === 'FAILED'
+              ? '❌'
+              : '⚠️';
+        lines.push(`${icon} Run Status: ${status}`);
+        if (!isFinished(run)) lines.push('Not finished yet. Check again in about 15 seconds.');
+        else if (icon === '⚠️') lines.push('The run ended without a verdict. This is not a pass.');
+        lines.push(`Test: ${runName(run)}`);
+        const seconds = runSeconds(run);
+        if (seconds) lines.push(`Duration: ${seconds}`);
+        if (run.summary) lines.push(`Summary: ${run.summary}`);
         if (run.error) lines.push(`Error: ${run.error}`);
 
-        if (Array.isArray(run.steps) && run.steps.length > 0) {
+        if (run.steps?.length) {
           lines.push('\nExecuted Steps:');
           for (const step of run.steps) {
-            const icon = step.status === 'passed' ? '✓' : step.status === 'failed' ? '✗' : '•';
-            lines.push(`  ${icon} ${step.action || step.description || step.name || 'Step'}`);
-            if (step.failure_reason || step.error) {
-              lines.push(`    → Reason: ${step.failure_reason || step.error}`);
-            }
+            const ok = step.result?.outcome === 'success';
+            lines.push(
+              `  ${ok ? '✓' : '•'} ${step.title || step.description || step.action || 'Step'}`,
+            );
+            const detail = step.error || (ok ? '' : step.result?.detail);
+            if (detail) lines.push(`    → ${detail}`);
           }
         }
 
@@ -568,9 +576,8 @@ export async function startMcpServer(ctx: CliContext | undefined): Promise<void>
       if (!api) throw new Error('Not authenticated.');
       if (!activeWorkspaceId) throw new Error('No workspace selected.');
 
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any -- test list response shape not modeled client-side
-      const res = await api.get<any>(`/api/v1/workspaces/${activeWorkspaceId}/tests`);
-      const tests = Array.isArray(res.data) ? res.data : res.data.data || [];
+      const res = { data: await listTests(api, activeWorkspaceId) };
+      const tests = res.data;
 
       if (tests.length === 0) {
         return {

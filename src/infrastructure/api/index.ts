@@ -8,5 +8,5 @@ export type {
   RefreshResponse,
   AuthStatusResponse,
 } from './endpoints/auth.endpoints.js';
-export type { Project, CreateProjectInput, DeployInput } from './endpoints/project.endpoints.js';
+export type { Project } from './endpoints/project.endpoints.js';
 export type { Agent, CreateAgentInput } from './endpoints/agent.endpoints.js';

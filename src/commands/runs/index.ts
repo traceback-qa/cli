@@ -7,25 +7,19 @@ import chalk from 'chalk';
 import type { getContext as GetContextFn } from '../../cli.js';
 import type { CliContext } from '../../types/context.js';
 import { createRequireAuthMiddleware } from '../../middleware/require-auth.js';
+import {
+  getRun,
+  listRuns,
+  outcome,
+  runId as idOf,
+  runName,
+  runSeconds,
+  runTrigger,
+  runUrl,
+  type TestRun,
+} from '../../services/run/runs.api.js';
 
 type ContextGetter = typeof GetContextFn;
-
-export interface TestRun {
-  id: string;
-  run_id?: string;
-  test_id?: string;
-  test_name?: string;
-  name?: string;
-  goal?: string;
-  status: string;
-  environment?: string;
-  created_at?: string;
-  duration_seconds?: number;
-  trigger_type?: string;
-  error?: string;
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  steps?: Array<any>;
-}
 
 export function registerRunsCommands(program: Command, getContext: ContextGetter): void {
   const runs = program
@@ -87,21 +81,10 @@ async function listAndInspectRuns(
   let runs: TestRun[] = [];
 
   try {
-    const result = await ctx.infra.api.get<TestRun[]>(`/api/v1/workspaces/${workspaceId}/runs`);
-    runs = result.data || [];
+    runs = await listRuns(ctx.infra.api, workspaceId);
     spinner.stop();
   } catch (err: unknown) {
     spinner.fail('Failed to fetch runs');
-    // If endpoint is not found, fallback gracefully
-    if (
-      err &&
-      typeof err === 'object' &&
-      'response' in err &&
-      (err as { response?: { status?: number } }).response?.status === 404
-    ) {
-      ui.hint('No run history available for this workspace yet.');
-      return;
-    }
     throw err;
   }
 
@@ -118,18 +101,18 @@ async function listAndInspectRuns(
 
   const tableHeaders = ['Status', 'Test Name', 'Run ID', 'Env', 'Duration', 'Trigger'];
   const tableRows = runs.slice(0, 10).map((r) => {
-    const id = r.run_id || r.id;
-    const name = r.test_name || r.name || r.goal?.slice(0, 30) || 'Ad-hoc Run';
-    const status = (r.status || 'unknown').toUpperCase();
+    const id = idOf(r);
+    const name = runName(r);
+    const status = outcome(r);
     const statusBadge =
       status === 'PASSED'
         ? chalk.green('✔ PASSED')
         : status === 'FAILED'
           ? chalk.red('✖ FAILED')
           : chalk.cyan(`● ${status}`);
-    const dur = r.duration_seconds ? `${r.duration_seconds.toFixed(1)}s` : '—';
+    const dur = runSeconds(r) ?? '—';
     const env = r.environment || 'production';
-    const trigger = r.trigger_type || 'CLI';
+    const trigger = runTrigger(r);
 
     return [statusBadge, name, id.slice(0, 12) + '...', env, dur, trigger];
   });
@@ -142,9 +125,9 @@ async function listAndInspectRuns(
       message: 'Select a run to inspect details',
       choices: [
         ...runs.slice(0, 10).map((r) => {
-          const id = r.run_id || r.id;
-          const name = r.test_name || r.name || r.goal?.slice(0, 40) || 'Ad-hoc Run';
-          const status = (r.status || 'unknown').toUpperCase();
+          const id = idOf(r);
+          const name = runName(r);
+          const status = outcome(r);
           const icon = status === 'PASSED' ? '✔' : status === 'FAILED' ? '✖' : '●';
           return {
             name: `${icon}  ${name}  (${id.slice(0, 10)}...)`,
@@ -172,10 +155,7 @@ async function showRunDetail(
   let run: TestRun;
 
   try {
-    const result = await ctx.infra.api.get<TestRun>(
-      `/api/v1/workspaces/${workspaceId}/runs/${runId}`,
-    );
-    run = result.data;
+    run = await getRun(ctx.infra.api, workspaceId, runId);
     spinner.stop();
   } catch (error) {
     spinner.fail(`Failed to fetch run ${runId}`);
@@ -187,7 +167,7 @@ async function showRunDetail(
     return;
   }
 
-  const status = (run.status || 'UNKNOWN').toUpperCase();
+  const status = outcome(run);
   const statusBadge =
     status === 'PASSED'
       ? ui.badge('PASSED', 'success')
@@ -195,13 +175,10 @@ async function showRunDetail(
         ? ui.badge('FAILED', 'error')
         : ui.badge(status, 'brand');
 
-  const testTitle = run.test_name || run.name || run.goal || 'Test Run';
-  const duration = run.duration_seconds ? `${run.duration_seconds.toFixed(1)}s` : 'N/A';
+  const testTitle = runName(run);
+  const duration = runSeconds(run) ?? 'N/A';
   const config = await ctx.infra.config.loadGlobalConfig();
-  const reportUrl =
-    config.apiUrl?.includes('localhost') || config.apiUrl?.includes('127.0.0.1')
-      ? `http://localhost:3000/${workspaceId}/runs/${runId}`
-      : `https://traceback.dev/runs/${runId}`;
+  const reportUrl = runUrl(config.apiUrl, workspaceId, runId);
 
   ui.box(
     `${chalk.hex('#6366F1').bold('🧪 ' + testTitle)}\n\n` +
@@ -209,15 +186,22 @@ async function showRunDetail(
       `  ${chalk.dim('Status:')}      ${statusBadge}\n` +
       `  ${chalk.dim('Environment:')} ${chalk.white(run.environment || 'production')}\n` +
       `  ${chalk.dim('Duration:')}    ${chalk.white(duration)}\n` +
-      `  ${chalk.dim('Trigger:')}     ${chalk.white(run.trigger_type || 'CLI')}\n` +
+      `  ${chalk.dim('Trigger:')}     ${chalk.white(runTrigger(run))}\n` +
       `  ${chalk.dim('Report Web:')}  ${chalk.white(reportUrl)}`,
-    { title: 'Test Run Details', borderColor: status === 'PASSED' ? 'green' : 'red' },
+    {
+      title: 'Test Run Details',
+      borderColor: status === 'PASSED' ? 'green' : status === 'FAILED' ? 'red' : 'yellow',
+    },
   );
 
   if (run.error) {
-    ui.errorCard('Run Failure Reason', run.error, [
-      `Inspect detailed step logs at ${reportUrl}`,
-      'Run `traceback tests` to execute this test locally in your browser',
-    ]);
+    ui.errorCard(
+      status === 'DID_NOT_RUN' ? 'Why there is no result' : 'Run Failure Reason',
+      run.error,
+      [
+        `Inspect detailed step logs at ${reportUrl}`,
+        'Run `traceback tests` to execute this test locally in your browser',
+      ],
+    );
   }
 }

@@ -28,6 +28,7 @@ export interface IssueItem {
 }
 
 export interface DashboardOptions {
+  reportUrl: string;
   runId: string;
   testName: string;
   environment: string;
@@ -54,6 +55,7 @@ function padEndAnsi(str: string, width: number): string {
 
 export class TuiDashboard {
   private runId: string;
+  private reportUrl: string;
   private testName: string;
   private environment: string;
   private targetName: string;
@@ -74,6 +76,7 @@ export class TuiDashboard {
   private onOpenWeb?: () => void;
 
   constructor(opts: DashboardOptions) {
+    this.reportUrl = opts.reportUrl;
     this.runId = opts.runId;
     this.testName = opts.testName;
     this.environment = opts.environment;
@@ -151,8 +154,7 @@ export class TuiDashboard {
     } else if (key.toLowerCase() === 'o') {
       this.onOpenWeb?.();
     } else if (key.toLowerCase() === 'c') {
-      const url = `https://app.traceback.dev/runs/${this.runId}`;
-      const base64 = Buffer.from(url).toString('base64');
+      const base64 = Buffer.from(this.reportUrl).toString('base64');
       process.stdout.write(`\x1b]52;c;${base64}\x07`);
       this.copiedToast = true;
       if (this.toastTimeout) clearTimeout(this.toastTimeout);

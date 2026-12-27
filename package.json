@@ -1,6 +1,6 @@
 {
   "name": "@tracebackai/cli",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "publishConfig": {
     "access": "public",
     "provenance": true
@@ -17,7 +17,7 @@
     "cli",
     "mcp"
   ],
-  "homepage": "https://docs.traceback.dev",
+  "homepage": "https://docs.traceback.cc",
   "bugs": "https://github.com/TracebackAI/cli/issues",
   "repository": {
     "type": "git",
@@ -57,7 +57,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
-    "pack:check": "pnpm build && npm pack --dry-run",
+    "pack:check": "bash scripts/check-install.sh",
     "prepare": "husky",
     "prepublishOnly": "pnpm build"
   },

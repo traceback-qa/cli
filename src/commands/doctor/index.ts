@@ -61,7 +61,7 @@ export function registerDoctorCommands(program: Command, getContext: ContextGett
           results
             .filter((r) => r.status === 'error' && r.suggestion)
             .map((r) => r.suggestion as string),
-          { docsUrl: 'https://docs.traceback.dev/troubleshooting' },
+          { docsUrl: 'https://docs.traceback.cc/cli/commands/doctor' },
         );
       }
 

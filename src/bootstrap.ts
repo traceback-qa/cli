@@ -18,7 +18,7 @@ import { createDoctorService } from './services/doctor/doctor.service.js';
 import { resolveFlags } from './middleware/inject-context.js';
 import { getConfigDir, getGlobalAuthPath, getLogsDir } from './platform/paths.js';
 import type { ResolvedFlags } from './types/context.js';
-import type { StoredToken } from './infrastructure/auth/auth.types.js';
+import type { AuthStore, StoredToken } from './infrastructure/auth/auth.types.js';
 
 export interface BootstrapOptions extends ResolvedFlags {}
 
@@ -60,7 +60,7 @@ export async function bootstrap(opts: BootstrapOptions): Promise<CliContext> {
     logger,
   });
 
-  const authStore = createFileAuthStore(authFilePath, fileStore);
+  const authStore = withEnvKey(createFileAuthStore(authFilePath, fileStore));
 
   const authService = createAuthService(apiClient, authStore, logger, configService);
 
@@ -106,6 +106,16 @@ export async function bootstrap(opts: BootstrapOptions): Promise<CliContext> {
   };
 
   return { services, infra, flags };
+}
+
+/** TRACEBACK_API_KEY signs in without a browser (CI) and wins over a saved login. */
+export function withEnvKey(store: AuthStore): AuthStore {
+  const key = process.env.TRACEBACK_API_KEY;
+  if (!key) return store;
+  return {
+    ...store,
+    get: async () => ({ accessToken: key, workspaceId: '', workspaceSlug: '', issuedAt: 0 }),
+  };
 }
 
 function isTokenValid(token: StoredToken): boolean {

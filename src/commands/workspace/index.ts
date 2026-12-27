@@ -40,7 +40,7 @@ export function registerWorkspaceCommands(program: Command, getContext: ContextG
       }
 
       if (!workspaces.length) {
-        ctx.infra.ui.warn('No workspaces found. Create one at traceback.dev');
+        ctx.infra.ui.warn('No workspaces found. Create one at app.traceback.cc');
         return;
       }
 
