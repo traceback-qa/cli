@@ -11,6 +11,7 @@ import type { Command } from 'commander';
 import type { getContext as GetContextFn } from '../../cli.js';
 import type { CliContext } from '../../types/context.js';
 import chalk from 'chalk';
+import { toTestChoice } from './choices.js';
 import type {
   MobileDevice,
   DeviceDetectionDiagnostics,
@@ -203,15 +204,11 @@ export function registerTestCommands(program: Command, getContext: ContextGetter
               )
             : tests;
 
-          return filtered.map((t) => {
-            const statusBadge = t.status ? chalk.dim(` [${t.status}]`) : '';
-            const goalPreview = t.goal ? chalk.gray(`  —  ${t.goal.slice(0, 50)}`) : '';
-            return {
-              name: `${chalk.bold(t.name)}${statusBadge}${goalPreview}`,
-              value: t.id,
-            };
-          });
+          return filtered.map((t) => toTestChoice(t, process.stdout.columns));
         },
+        pageSize: 10,
+        // The description arrives already styled; inquirer would otherwise tint it cyan.
+        theme: { style: { description: (text: string) => text } },
       });
 
       const selected = tests.find((t) => t.id === testId);

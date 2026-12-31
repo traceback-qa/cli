@@ -20,6 +20,7 @@ import {
   registerSkillsCommands,
   registerRunsCommands,
   registerInitCommands,
+  registerBuildsCommands,
 } from './commands/index.js';
 import type { CliContext } from './types/context.js';
 
@@ -56,6 +57,7 @@ const COMMAND_GROUPS = [
       { name: 'tests', desc: 'Browse, run, and watch web and mobile tests' },
       { name: 'mobile', desc: 'Goal-driven mobile app verification against emulators' },
       { name: 'runs', desc: 'Inspect past test runs and execution history' },
+      { name: 'builds', desc: 'Upload mobile app builds, also from CI' },
     ],
   },
   {
@@ -184,6 +186,7 @@ async function main(): Promise<void> {
   registerSkillsCommands(program, getContext);
   registerRunsCommands(program, getContext);
   registerInitCommands(program, getContext);
+  registerBuildsCommands(program, getContext);
 
   program
     .command('login')

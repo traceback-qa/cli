@@ -154,7 +154,7 @@ export async function startMcpServer(ctx: CliContext | undefined): Promise<void>
           if (data.llm_stats) {
             lines.push('');
             lines.push(
-              `LLM: ${data.llm_stats.llm_calls} calls, ${data.llm_stats.total_tokens} tokens, $${data.llm_stats.estimated_cost_usd}`,
+              `LLM: ${data.llm_stats.total_tokens} tokens, $${data.llm_stats.estimated_cost_usd}`,
             );
           }
         } else if (data.status === 'error') {
@@ -489,27 +489,38 @@ export async function startMcpServer(ctx: CliContext | undefined): Promise<void>
 
       try {
         // eslint-disable-next-line @typescript-eslint/no-explicit-any -- run response shape
-        const res = await api.get<any>(`/api/v1/workspaces/${activeWorkspaceId}/runs/${run_id}`);
+        const res = await api.get<any>(
+          `/api/v1/workspaces/${activeWorkspaceId}/sessions/${encodeURIComponent(run_id)}/overview`,
+        );
         const run = res.data;
         const lines: string[] = [];
 
-        const statusIcon = run.status === 'passed' ? '✅' : run.status === 'failed' ? '❌' : '⏳';
-        lines.push(`${statusIcon} Run Status: ${String(run.status || 'unknown').toUpperCase()}`);
-        if (run.test_name || run.name) lines.push(`Test: ${run.test_name || run.name}`);
-        if (run.duration_seconds || run.duration_ms) {
-          const sec = run.duration_seconds || Math.round((run.duration_ms || 0) / 1000);
-          lines.push(`Duration: ${sec}s`);
-        }
-        if (run.error) lines.push(`Error: ${run.error}`);
+        const status = String(run.status || 'unknown').toLowerCase();
+        const statusIcon = status === 'passed' ? '✅' : status === 'failed' ? '❌' : '⏳';
+        lines.push(`${statusIcon} Run Status: ${status.toUpperCase()}`);
+        if (run.test_name) lines.push(`Test: ${run.test_name}`);
+        if (run.duration_ms) lines.push(`Duration: ${Math.round(run.duration_ms / 1000)}s`);
+        if (run.summary) lines.push(`Summary: ${run.summary}`);
+        if (run.failure_cause) lines.push(`Failure cause: ${run.failure_cause}`);
+        if (run.blocking_reason) lines.push(`Blocked: ${run.blocking_reason}`);
 
         if (Array.isArray(run.steps) && run.steps.length > 0) {
           lines.push('\nExecuted Steps:');
           for (const step of run.steps) {
-            const icon = step.status === 'passed' ? '✓' : step.status === 'failed' ? '✗' : '•';
-            lines.push(`  ${icon} ${step.action || step.description || step.name || 'Step'}`);
-            if (step.failure_reason || step.error) {
-              lines.push(`    → Reason: ${step.failure_reason || step.error}`);
-            }
+            const stepStatus = String(step.status || '').toLowerCase();
+            const icon = stepStatus === 'passed' ? '✓' : stepStatus === 'failed' ? '✗' : '•';
+            lines.push(
+              `  ${icon} ${step.action || step.description || step.instruction || 'Step'}`,
+            );
+            const reason = step.failure_reason || step.error;
+            if (reason) lines.push(`    → Reason: ${reason}`);
+          }
+        }
+
+        if (Array.isArray(run.issues) && run.issues.length > 0) {
+          lines.push('\nIssues:');
+          for (const issue of run.issues) {
+            lines.push(`  • [${issue.severity || 'unrated'}] ${issue.title}`);
           }
         }
 
